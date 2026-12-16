@@ -177,9 +177,9 @@
   .rail { position: relative; padding-top: 28px; }
   .row.one { grid-template-columns: minmax(0, 1fr); }
   .rv { position: absolute; right: 0; top: -8px; width: 38px; height: 38px; display: grid; place-items: center; color: var(--link); background: none; border-radius: 10px; visibility: hidden; }
-  .rv.on { visibility: visible; }
+  .rv.on { visibility: inherit; }
   .clr .au { flex: none; width: 38px; height: 38px; margin-right: -4px; display: grid; place-items: center; border-radius: 10px; color: var(--link); background: none; visibility: hidden; transition: background 120ms ease; }
-  .clr .au.on { visibility: visible; }
+  .clr .au.on { visibility: inherit; }
   .clr .au:hover { background: var(--sel); }
   .clr .au svg { width: 18px; height: 18px; }
   .rv svg { width: 18px; height: 18px; }
