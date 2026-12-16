@@ -1492,6 +1492,7 @@
           if (!window.PrintPdf) { killToast(toastEl); toast('Модуль печати не загрузился, обновите страницу'); return; }
           var info = c._info, kk = c.width / info.w, px = function (r) { return [r[0] * kk, r[1] * kk, r[2] * kk, r[3] * kk]; }, kOnly = [], blue = [];
           ['qr1', 'qr2'].forEach(function (q) { if (info.rects[q]) kOnly.push(px(info.rects[q])); });
+          (info.kText || []).forEach(function (q) { kOnly.push(px(q)); }); /* чёрный текст только краской K */
           (info.parts || []).forEach(function (q) { if (q.key === 'footer') { kOnly.push(px(q.rect)); blue.push(px(q.rect)); } });
           window.PrintPdf.make({ canvas: c, trimMm: horiz ? [297, 167.06] : [210, 297], bleedMm: 3, kOnly: kOnly, linkBlue: blue, title: exportName('pdf').replace(/\.pdf$/, '') }).then(function (out) {
             killToast(toastEl);
