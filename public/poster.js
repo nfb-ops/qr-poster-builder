@@ -59,6 +59,12 @@
     if (MAN.length && MAN.indexOf(want) >= 0 && contrast(want, bg) >= 1.15) return want;
     var key = want + bg + min; if (RD_CACHE[key]) return RD_CACHE[key];
     var o = toOk(want), res = null;
+    /* нейтральный (белый, серый, чёрный) не доводится до серого: белый, если проходит порог, иначе чёрный; не проходит ни один: лучший из двух */
+    if (o.C < 0.03) {
+      var cw = contrast('#ffffff', bg), cb = contrast(INK, bg);
+      res = cw >= min ? '#ffffff' : cb >= min ? INK : cw >= cb ? '#ffffff' : INK;
+      RD_CACHE[key] = res; return res;
+    }
     var dirs = contrast('#ffffff', bg) >= contrast(INK, bg) ? [1, 0] : [0, 1];
     var lb = lum(bg);
     if (lb > 0.35) dirs = [0, 1]; else if (lb < 0.12) dirs = [1, 0];
@@ -1219,25 +1225,78 @@
   /* ---------- макеты ---------- */
   var L = {};
 
+  /* uni-v: заголовок из двух строк и третья строка «на все товары» тем же начертанием.
+     Низ блока прижат к прежней границе (низ третьей строки = 1071), верх не ближе 100 к логотипу; не помещается: уменьшаем весь блок.
+     Возвращает items заголовка, sub-items третьей строки и рамку sub */
+  function subHead(ctx, R, lines, size0, x0, xr) {
+    var W = xr - x0, BOT = 1027 + 0.72 * 48 + 0.2 * 48, TOP = 114.5 + 140 + 100, LS = -0.05, MIN3 = 48 * 1.4;
+    var txt = R.subEmpty ? '' : R.sub.charAt(0).toLowerCase() + R.sub.slice(1);
+    function ink(str, sz) { return inkOf(ctx, str, sz, 800, LS * sz); }
+    function plan(Sh) {
+      var o = { size: Sh, n: 0, lines: [], s3: 0, step: 0 };
+      if (!txt) return o;
+      var ow = function (sz) { var m = ink(txt, 100); return (m.r - m.l) * sz / 100; };
+      function split(sz) { var tb = textBlock(ctx, [{ s: txt, w: 800 }], 0, 0, { size: sz, w: W, lh: 1.1, ls: LS, trim: true, measureOnly: true }); return tb.lines.map(function (l) { return l.toks.map(function (t) { return t.s; }).join(' '); }); }
+      var one = Math.min(Sh, 100 * W / (ink(txt, 100).r - ink(txt, 100).l)), res = null;
+      if (one >= MIN3) res = { s3: one, ls: [txt] };
+      else {
+        for (var z = Math.min(Sh, 200); z >= MIN3 && !res; z -= 0.5) { var l2 = split(z); if (l2.length <= 2 && l2.every(function (q) { var m = ink(q, z); return m.r - m.l <= W; })) res = { s3: z, ls: l2 }; }
+        for (z = MIN3; z >= 48 && !res; z -= 0.5) { var l3 = split(z); if (l3.length <= 2 && l3.every(function (q) { var m = ink(q, z); return m.r - m.l <= W; })) res = { s3: z, ls: l3 }; }
+        if (!res) { /* не влезает и на 48: сохраняем 48, лишние строки; одно слово шире колонки сжимаем до ширины */
+          var l4 = split(48), mx = Math.max.apply(null, l4.map(function (q) { var m = ink(q, 100); return (m.r - m.l); })), z4 = Math.min(48, 100 * W / mx);
+          res = { s3: z4, ls: z4 < 48 ? split(z4) : l4 };
+        }
+      }
+      o.s3 = res.s3; o.lines = res.ls; o.n = res.ls.length; o.step = 1.1 * res.s3; return o;
+    }
+    var Sh = size0, pl, items, out;
+    for (var it = 0; it < 60; it++, Sh *= 0.97) {
+      pl = plan(Sh);
+      var a1 = ink(lines[0], Sh), a2 = ink(lines[1], Sh), b1 = 0, b2 = 218 / 192 * Sh, b3 = 0, bl = b2;
+      if (pl.n) {
+        /* зазор меряем от базовой линии второй строки до верха строчных третьей (0,42 кегля заголовка), а не по хвостам; верх самой высокой буквы (ё, й, прописные) от низа второй не ближе 0,16 */
+        b3 = b2 + 0.42 * Sh + ink('х', pl.s3).asc;
+        b3 = Math.max(b3, b2 + a2.desc + 0.16 * Sh + ink(pl.lines[0], pl.s3).asc);
+        bl = b3 + (pl.n - 1) * pl.step;
+      }
+      var base1 = pl.n ? BOT - 0.2 * pl.s3 - bl : 631 + 0.72 * Sh;
+      if (!pl.n || base1 - a1.asc >= TOP) { out = { pl: pl, base1: base1, b2: b2, b3: b3, Sh: Sh }; break; }
+    }
+    var ls1 = LS * out.Sh;
+    var items = [{ s: lines[0], x: x0 - inkLeft(ctx, lines[0], out.Sh, 800), base: out.base1, size: out.Sh, weight: 800, ls: ls1 }, { s: lines[1], x: x0 - inkLeft(ctx, lines[1], out.Sh, 800), base: out.base1 + out.b2, size: out.Sh, weight: 800, ls: ls1 }];
+    var sub = [], r = { items: items, sub: sub, sx: x0, sy: 0, sw: 0, sh: 0 };
+    if (out.pl.n) {
+      var p3 = out.pl, top3 = 1e9, bot3 = -1e9, w3 = 0;
+      p3.lines.forEach(function (q, i) {
+        var bs = out.base1 + out.b3 + i * p3.step, m = ink(q, p3.s3) , lsz = LS * p3.s3;
+        sub.push({ s: q, x: x0 - inkLeft(ctx, q, p3.s3, 800), base: bs, size: p3.s3, weight: 800, ls: lsz });
+        top3 = Math.min(top3, bs - m.asc); bot3 = Math.max(bot3, bs + m.desc); w3 = Math.max(w3, m.r - m.l);
+      });
+      r.sy = top3; r.sh = bot3 - top3; r.sw = w3;
+    }
+    return r;
+  }
+
   /* универсальный вертикальный: рубли / проценты */
   L['uni-v'] = function (C) {
     var ctx = C.ctx, R = C.R, dark = C.theme === 'dark', S = R.bg, I = R.accS;
     if (R.offer === 'combo') return comboUniV(C);
     var nb = dark && blackBrand(S);
-    var top = nb ? S : dark ? I : S, head = nb ? readable(I, S, 4.5) : dark ? readable(S, top, 3) : readable(I, top, 3), sub = bodyInk(top, head, 48);
+    var top = nb ? S : dark ? I : S, head = nb ? readable(I, S, 4.5) : dark ? readable(S, top, 3) : readable(I, top, 3);
     var bot = nb ? S : dark ? INK : '#ffffff', txt = dark ? '#ffffff' : INK;
     ctx.fillStyle = bot; ctx.fillRect(0, 0, 1526, 2160);
     ctx.fillStyle = top; ctx.fillRect(0, 0, 1526, 1182);
     drawPhone(C, 65.5, 70, 643, R.screen);
     ctx.fillStyle = bot; ctx.fillRect(0, 1182, 1526, 866);
     drawLogo(C, [783, 140, 427.3, 114.5], top, 'l', { color: head });
-    var lines = headLines(R), size = fitSize(ctx, lines, 192, 600, 800, -0.05);
-    var ls = -0.05 * size, y1 = 631 + (192 - size) * 0.72 * 0, base1 = 631 + 0.72 * size, base2 = base1 + 218 / 192 * size;
-    putBlock(ctx, [{ s: lines[0], x: 783 - inkLeft(ctx, lines[0], size, 800), base: base1, size: size, weight: 800, ls: ls }, { s: lines[1], x: 783 - inkLeft(ctx, lines[1], size, 800), base: base2, size: size, weight: 800, ls: ls }], head);
-    var ssz = 48; /* длинный текст не должен заходить на белый лист: сжимаем, пока блок не уместится до 1170 */
-    for (var sq = null; ssz > 32; ssz--) { sq = textBlock(ctx, R.sub, 0, 0, { size: ssz, w: 586, lh: 1.3, ls: -0.02, trim: false, measureOnly: true }); if (1027 + sq.height <= 1170 && sq.width <= 590) break; }
-    var sbl = textBlock(ctx, R.sub, 783 - inkLeft(ctx, R.sub, ssz, 700), 1027, { size: ssz, w: 586, color: sub, lh: 1.3, ls: -0.02, trim: false });
-    rect('sub', 783, 1027, sbl.width, sbl.bottom - 1027);
+    var lines = headLines(R), size = fitSize(ctx, lines, 192, 600, 800, -0.05), hx = 783;
+    var hb = subHead(ctx, R, lines, size, 783, 1434.4);
+    var hcol = putBlock(ctx, hb.items, head);
+    if (hb.sub.length) {
+      /* «на все товары»: третья строка заголовка, тот же цвет; в подсветку заголовка не входит */
+      var c0 = CUR; CUR = null; putBlock(ctx, hb.sub, hcol); CUR = c0;
+      rect('sub', hb.sx, hb.sy, hb.sw, hb.sh);
+    }
     stepsUniV(C, { dark: dark, txt: txt, bot: bot });
     qrRight(C, dark);
     drawFooter(C, 0, 2048, 1526, 112, nb ? S : dark ? '#232529' : '#efeff2', 30);
@@ -1320,6 +1379,7 @@
       putBlock(ctx, [{ s: 'Дарим', x: 90, base: 93 + 0.72 * hs, size: hs, weight: 800, ls: ls }, { s: R.rub + '₽', x: 90 + w1 + 40, base: 93 + 0.72 * hs, size: hs, weight: 800, ls: ls }], hcol);
     }
     var subL = R.sub.charAt(0).toLowerCase() + R.sub.slice(1), psz = 93, pfill = nb ? tone2(S) : dark ? I : S, pa = contrast('#ffffff', mix(bot, pfill, 0.9)) < 3 && contrast('#ffffff', pfill) >= 3 ? 1 : 0.9, pink = pickInk(mix(bot, pfill, pa)); /* только белый или чёрный: плашка 0,9 поверх фона */
+    if (contrast(mix(bot, pfill, pa), bot) < 1.15) { pfill = dark ? '#ffffff' : INK; pa = 1; pink = dark ? INK : '#ffffff'; } /* плашка сливается с листом (белый или почти белый фон клиента): контрастная плашка */
     var pyy = 93 + 0.72 * hs + 62, sw = measure(ctx, subL, 93, 800, -0.05 * 93);
     if (sw > 959) { psz = 93 * 959 / sw; sw = 959; }
     rect('sub', 90, pyy, sw + 70.6, 128.6);
@@ -1562,7 +1622,7 @@
     try {
       data.forEach(function (s, i) {
         var x = xs[i];
-        ctx.save(); ctx.strokeStyle = dark && !nb && i === 2 ? FFs.fill : col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 26, yT + 26, 26, 0, 7); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = dark && !nb && i === 2 && !FFs.mid ? FFs.fill : col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x + 26, yT + 26, 26, 0, 7); /* без своего цвета (белый на цветном фоне) кружок 3 той же полярности, что 1 и 2 */ ctx.stroke(); ctx.restore();
         textMid(ctx, String(i + 1), x + 26, yT + 26, 30, 700, col, 0, 'center');
         var yb = yT + CD + gT;
         var t = textBlock(ctx, s.title, x, yb, { size: fs2, w: i === 0 ? 520 : 400, color: col, lh: 1.35 });
