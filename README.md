@@ -4,7 +4,9 @@
 
 ![Шаг «Постер»](docs/screenshot.png)
 
-## Запуск
+Открыть в браузере: https://nfb-ops.github.io/qr-poster-builder/
+
+## Запуск на своём компьютере
 
 ```
 node server.js
