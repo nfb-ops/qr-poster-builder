@@ -402,19 +402,10 @@
 
       <section class="page" data-step="0" aria-label="Клиент">
         <h2 class="pt">Клиент</h2>
-        <p class="ph">Название, иконка и где у гостя будет карта.</p>
+        <p class="ph">Название и где у гостя будет карта.</p>
         <div class="grp field">
           <label class="lbl" for="inName">Название</label>
           <input class="inp" id="inName" placeholder="Пекарня" autocomplete="off" maxlength="60">
-        </div>
-        <div class="grp mrows">
-          <div class="mrow" id="dropIcon">
-            <div class="mth ic"><canvas></canvas></div>
-            <span class="mn">PUSH-иконка</span><button class="info" type="button" aria-label="Требования к файлу: PUSH-иконка" data-tip="Максимальное разрешение изображения: 114×114px. Формат png. Цвет фона непрозрачный"><svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="8.25"/><path d="M9 8v4.5M9 5.5v.01"/></svg></button>
-            <div class="acts" id="actIcon"><button class="btn sm" type="button" data-act="replace" data-press>Загрузить</button><button class="btn ic" type="button" data-act="remove" data-press aria-label="Убрать" title="Убрать"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></div>
-          </div>
-          
-          
         </div>
         <div class="grp"><span class="lbl" id="lblCh">Где карта</span>
           <div class="seg" role="radiogroup" aria-labelledby="lblCh" data-key="channel"><i class="thumb"></i>
@@ -426,12 +417,17 @@
 
       <section class="page" data-step="1" aria-label="Карта">
         <h2 class="pt">Карта</h2>
-        <p class="ph">Логотип, баннер и цвета. Справа видно, как карта выглядит в телефоне.</p>
+        <p class="ph">PUSH-иконка, логотип, баннер и цвета. Справа видно, как карта выглядит в телефоне.</p>
         <div class="col" id="colView"><div class="in grp"><span class="lbl vh" id="lblView">Какую карту настраиваем</span>
           <div class="seg" role="radiogroup" aria-labelledby="lblView" data-key="cardView"><i class="thumb"></i>
             <button type="button" role="radio" data-v="wallet">Wallet</button><button type="button" role="radio" data-v="tg">Telegram</button>
           </div></div></div>
         <div class="grp mrows" id="cardRows">
+          <div class="mrow" id="dropIcon">
+            <div class="mth ic"><canvas></canvas></div>
+            <span class="mn">PUSH-иконка</span><button class="info" type="button" aria-label="Требования к файлу: PUSH-иконка" data-tip="Максимальное разрешение изображения: 114×114px. Формат png. Цвет фона непрозрачный"><svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="8.25"/><path d="M9 8v4.5M9 5.5v.01"/></svg></button>
+            <div class="acts" id="actIcon"><button class="btn sm" type="button" data-act="replace" data-press>Загрузить</button><button class="btn ic" type="button" data-act="remove" data-press aria-label="Убрать" title="Убрать"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg></button></div>
+          </div>
           <div class="mrow" id="dropLogo">
             <div class="mth"><span class="empty"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></svg></span><canvas hidden></canvas></div>
             <span class="mn">Логотип</span><button class="info" type="button" aria-label="Требования к файлу: Логотип" data-tip="Максимальное разрешение изображения: 480×150px. Формат png. Цвет фона прозрачный"><svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="8.25"/><path d="M9 8v4.5M9 5.5v.01"/></svg></button>
@@ -462,11 +458,13 @@
         </details>
         <div class="grp">
           <div class="row">
-            <div class="field"><label class="lbl" for="hexBg"><span class="ldm" data-k="bg"></span>Фон</label><div class="clr" data-k="bg"><button class="csw" type="button" aria-label="Выбрать цвет фона" aria-haspopup="dialog" data-k="bg"></button><input class="hex" id="hexBg" maxlength="7" spellcheck="false" autocomplete="off" data-k="bg"></div></div>
+            <div class="field"><label class="lbl" for="hexBg"><span class="ldm" data-k="bg"></span>Фон карты</label><div class="clr" data-k="bg"><button class="csw" type="button" aria-label="Выбрать цвет фона" aria-haspopup="dialog" data-k="bg"></button><input class="hex" id="hexBg" maxlength="7" spellcheck="false" autocomplete="off" data-k="bg"></div></div>
             
             <div class="field"><label class="lbl" for="hexText"><span class="ldm" data-k="text"></span>Текст на карте</label><div class="clr" data-k="text"><button class="csw" type="button" aria-label="Выбрать цвет текста" aria-haspopup="dialog" data-k="text"></button><input class="hex" id="hexText" maxlength="7" spellcheck="false" autocomplete="off" data-k="text"></div></div>
           </div>
-          
+        </div>
+        <div class="grp">
+          <div class="row one"><div class="field"><label class="lbl" for="hexAccent"><span class="ldm" data-k="accent"></span>Заголовки постера</label><div class="clr" data-k="accent"><button class="csw" type="button" aria-label="Выбрать цвет заголовков" aria-haspopup="dialog" data-k="accent"></button><input class="hex" id="hexAccent" maxlength="7" spellcheck="false" autocomplete="off" data-k="accent"></div></div></div>
         </div>
         <div class="grp">
           <div class="pal-box" id="palBox"><button class="dbtn" id="palHint" type="button" data-press><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Загрузить логотип</button><span class="lbl" id="palLbl" hidden>Цвета логотипа</span><div class="pal-row" id="pal" hidden></div></div>
@@ -511,8 +509,7 @@
 
       <section class="page" data-step="4" aria-label="Постер">
         <h2 class="pt">Постер</h2>
-        <p class="ph">Цвет заголовков и вид. Все варианты уже с данными клиента.</p>
-        <div class="grp"><div class="row one"><div class="field"><label class="lbl" for="hexAccent"><span class="ldm" data-k="accent"></span>Заголовки постера</label><div class="clr" data-k="accent"><button class="csw" type="button" aria-label="Выбрать цвет заголовков" aria-haspopup="dialog" data-k="accent"></button><input class="hex" id="hexAccent" maxlength="7" spellcheck="false" autocomplete="off" data-k="accent"></div></div></div></div>
+        <p class="ph">Вид постера. Все варианты уже с данными клиента.</p>
         <div class="rail" id="rail"></div>
         <div class="col" id="colMain"><div class="in grp"><div class="field"><span class="lbl" id="lblMain">Крупный QR</span>
           <div class="seg" role="radiogroup" aria-labelledby="lblMain" data-key="mainQr"><i class="thumb"></i>

@@ -1397,10 +1397,10 @@
     }
     function btn(id) { return $('[data-act=replace]', $(id)); }
     add('name', 0, 'Название', S.name.trim() ? '' : 'empty', els.name);
-    add('icon', 0, 'PUSH-иконка', S.icon ? '' : 'empty', btn('#dropIcon'), $('#dropIcon'));
+    add('icon', 1, 'PUSH-иконка', S.icon ? '' : 'empty', btn('#dropIcon'), $('#dropIcon'));
     add('logo', 1, 'Логотип', S.logo ? '' : 'empty', btn('#dropLogo'), $('#dropLogo'));
     add('cover', 1, 'Баннер', S.cover ? '' : 'empty', btn('#rowCover'), $('#rowCover'));
-    [['bg', 'Фон', 1], ['accent', 'Заголовки', 4], ['text', 'Текст на карте', 1]].forEach(function (c) {
+    [['bg', 'Фон карты', 1], ['accent', 'Заголовки', 1], ['text', 'Текст на карте', 1]].forEach(function (c) {
       add(c[0], c[2], c[1], Poster.parseHex(S[c[0]]) ? '' : 'empty', els.hex[c[0]], $('.clr[data-k=' + c[0] + ']'));
     });
     if (S.offer === 'rub' || S.offer === 'combo') add('rub', 2, 'Подарок', numState(S.rub), els.rub);
@@ -1553,7 +1553,7 @@
   function cardGate() {
     var c = cardsEff(), both = bothCh(), list = [];
     if (!S.name.trim()) list.push({ msg: 'Добавь название', step: 0, el: els.name, mark: els.name });
-    if (!S.icon) list.push({ msg: 'Добавь PUSH-иконку', step: 0, el: $('[data-act=replace]', $('#dropIcon')), mark: $('#dropIcon') });
+    if (!S.icon) list.push({ msg: 'Добавь PUSH-иконку', step: 1, el: $('[data-act=replace]', $('#dropIcon')), mark: $('#dropIcon') });
     [['wallet', c.w], ['tg', c.t]].forEach(function (a) {
       if (!both && a[0] === 'tg') return;
       var nm = both ? (a[0] === 'tg' ? ' для Telegram' : ' для Wallet') : '';
@@ -1570,9 +1570,10 @@
     if (it.view && bothCh() && S.cardView !== it.view) set({ cardView: it.view });
     $$('.warn', $('#pages')).forEach(function (e) { e.classList.remove('warn'); });
     warnOn = true; warnScope = [0, 1];
-    if (it.step !== step) { go(it.step, true); }
+    var moved = it.step !== step;
+    if (moved) { go(it.step, true); }
     setTimeout(function () { if (it.mark) it.mark.classList.add('warn'); }, 40);
-    setTimeout(function () { if (it.mark && it.mark.scrollIntoView) it.mark.scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' }); if (it.el && it.el.focus) it.el.focus({ preventScroll: true }); }, 60);
+    setTimeout(function () { if (it.mark && it.mark.scrollIntoView) it.mark.scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' }); if (it.el && it.el.focus) it.el.focus({ preventScroll: true }); }, moved ? 260 : 60); /* при смене шага ждём, пока страница въедет: у скрытой фокус не встаёт */
     return false;
   }
   function go(n, force) {
