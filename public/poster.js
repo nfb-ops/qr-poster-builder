@@ -88,11 +88,11 @@
       var o = toOk(cs[i]), d = Math.sqrt(Math.pow(o.L - ou.L, 2) + Math.pow(o.C * Math.cos(o.H) - ou.C * Math.cos(ou.H), 2) + Math.pow(o.C * Math.sin(o.H) - ou.C * Math.sin(ou.H), 2));
       if (d < 0.12) { sameAsUnder = true; continue; }
       var f = readable(cs[i], under, 3);
-      return { fill: f, ink: contrast('#ffffff', f) >= 3 ? '#ffffff' : readable(R.bg, f, 4.5), mid: false };
+      return { fill: f, ink: contrast('#ffffff', f) >= 3 ? '#ffffff' : INK, mid: false };
     }
-    if (sameAsUnder) return { fill: '#ffffff', ink: readable(R.bg, '#ffffff', 4.5), mid: true };
+    if (sameAsUnder) return { fill: '#ffffff', ink: INK, mid: true };
     var base = readable(R.acc || R.bg, under, 3);
-    return { fill: base, ink: readable(R.bg, base, 4.5), mid: true };
+    return { fill: base, ink: contrast('#ffffff', base) >= 3 ? '#ffffff' : INK, mid: true };
   }
   function lastStepColor(R, under) {
     var S = R.bg, A = R.accS || R.acc;
@@ -129,6 +129,12 @@
   function inkLeft(ctx, s, size, weight) { ctx.font = fnt(size, weight); ctx.textAlign = 'left'; return -ctx.measureText(s.charAt(0)).actualBoundingBoxLeft || 0; }
   /* только белый или чёрный: белый, если контраст >= 3 (жирный или крупный текст), иначе лучший из двух */
   function pickInk(bg) { var w = contrast('#ffffff', bg); return w >= 3 || w >= contrast(INK, bg) ? '#ffffff' : INK; }
+  /* текст шагов и подсказок на подложке: жирный и на листе крупный, порог 3. Если заголовок на ней белый или чёрный, берём тот же цвет, пока он читается (контраст >= 3); иначе белый от 3, иначе чёрный */
+  function bodyInk(bg, head, size) {
+    var pref = !head || !parseHex(head) ? null : contrast(head, '#ffffff') < 1.2 ? '#ffffff' : contrast(head, INK) < 1.3 ? INK : null;
+    if (pref && contrast(pref, bg) >= 3) return pref;
+    return txOn(bg, size || 40);
+  }
   /* жирный текст на заливке (номер шага, плашка +₽, буква иконки): белый от 3, иначе затемнённый до читаемого */
   function onFill(f) { return contrast('#ffffff', f) >= 3 ? '#ffffff' : readable('#ffffff', f); }
 
@@ -187,6 +193,7 @@
     return cand;
   }
   /* один цвет на весь блок: подгонка по худшей точке под всем блоком, дальше построчная подгонка выключена */
+  var BOLD = 99; /* размер-метка: жирный текст шагов считается крупным (порог контраста 3) */
   function lockFix(ctx, color, rect, size, weight) { if (!color) return color; var f = fixInk(ctx, color, ctx.globalAlpha, [rect], size, weight); return f || color; }
   /* один цвет на весь блок строк: items [{s,x,base,size,weight,ls}] */
   function inkFor(ctx, color, items, ref) {
@@ -353,6 +360,11 @@
     var size = o.size, lh = o.lh || 1.35, ls = (o.ls || 0) * size;
     if (typeof runs === 'string') runs = [{ s: runs, w: o.weight || 700 }];
     var lines = wrap(ctx, runs, o.w || 9999, size, ls);
+    /* висячее слово: в последней строке многострочного абзаца не меньше двух слов, сужаем ширину, пока не выйдет (число строк не растёт) */
+    if (lines.length > 1 && o.w && runs.every(function (r) { return r.s.indexOf('\n') < 0; })) {
+      var nWords = function (ls0) { return ls0[ls0.length - 1].toks.map(function (t) { return t.s; }).join(' ').split(/[\s\u00A0]+/).length; };
+      if (nWords(lines) < 2) for (var bw = o.w - 6; bw >= 0.7 * o.w; bw -= 6) { var l2 = wrap(ctx, runs, bw, size, ls); if (l2.length <= lines.length && nWords(l2) >= 2) { lines = l2; break; } }
+    }
     var trim = o.trim !== false;
     var first = trim ? y + 0.72 * size : y + lh * size / 2 + 0.383 * size;
     var maxw = 0;
@@ -983,7 +995,7 @@
   }
 
   /* ---------- подвал ---------- */
-  function drawFooter(C, x, y, w, h, fill, size, vertical, clear) {
+  function drawFooter(C, x, y, w, h, fill, size, vertical, clear, inkOver) {
     var ctx = C.ctx;
     /* прозрачная полоса: цвет текста считается от реального фона под ней */
     if (clear && !vertical) {
@@ -1002,7 +1014,7 @@
       ctx.translate(x + w / 2, y + h / 2); ctx.rotate(-Math.PI / 2);
       var t = w; w = h; h = t; x = -w / 2; y = -h / 2;
     } else if (!clear) { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); }
-    var ink = pickInk(fill) === '#ffffff' ? '#ffffff' : INK;
+    var ink = inkOver || (pickInk(fill) === '#ffffff' ? '#ffffff' : INK);
     var dim = noteC(ink, fill, 0.3), parts = [[BRAND.note + ' ', 600, dim], [BRAND.name, 700, ink], [' • ', 600, dim], [BRAND.url, 600, readable('#1d72ff', fill, 4.5)]];
     var tot = 0; parts.forEach(function (p) { p.push(measure(ctx, p[0], size, p[1], 0)); tot += p[3]; });
     if (vertical && tot > w - 96) { var k2 = Math.max(24 / size, (w - 96) / tot); size *= k2; tot = 0; parts.forEach(function (p) { p[3] = measure(ctx, p[0], size, p[1], 0); tot += p[3]; }); } /* поля у полосы не меньше 48 */
@@ -1022,7 +1034,7 @@
     return [
       { title: T1, note: N1 },
       { title: wal ? 'Заполни форму' : 'Нажимай START', chip: chip(0) },
-      { qr2: true, title: wal ? 'Добавь карту\nв Telegram' : 'Добавь карту\nв Wallet', note: wal ? 'Сканируй QR и нажимай START' : 'Сканируй QR и заполняй форму', chip: chip(1) },
+      { qr2: true, title: wal ? 'Добавь карту\nв Telegram' : 'Добавь карту\nв Wallet', note: wal ? 'Сканируй QR\nи нажимай START' : 'Сканируй QR\nи заполняй форму', chip: chip(1) },
       { title: 'Готово', chip: chip(2) }
     ];
   }
@@ -1065,12 +1077,13 @@
         it.h = Math.max(circ ? circ.h : 0, (o.padTop || 0) * 2 + t2.height);
       } else it.h = Math.max(rowH, s.chip ? 43 * k : 0);
       /* видимые края шага относительно его коробки: кружок, код, текст */
-      if (circ) {
-        var vt0, vb0;
-        if (s.qr2) { var qh = Math.min(it.q.qs, it.h), tp = [(it.h - circ.h) / 2, (it.h - qh) / 2, (it.h - it.blockH) / 2]; vt0 = Math.min.apply(null, tp); vb0 = it.h - vt0; }
-        else if (i === 0) { var pd = o.padTop || 0; var nlz = it.t ? Math.round(it.t.height / (lhp * fs)) : 1; vt0 = Math.min(pd + 0.675 * fs - circ.h / 2, pd); vb0 = Math.max(pd + 0.675 * fs + circ.h / 2, pd + 0.72 * fs + (nlz - 1) * lhp * fs + 0.2 * fs); /* низ с хвостами букв */
+      if (o.inkGaps) {
+        var vt0, vb0, chH = circ ? circ.h : 0;
+        if (s.qr2) { var qh = Math.min(it.q.qs, o.qrBare ? (o.qrVis || it.q.qs) : it.q.qs, it.h), tp = [(it.h - it.blockH) / 2, (it.h - qh) / 2]; if (circ) tp.push((it.h - chH) / 2); vt0 = Math.min.apply(null, tp); vb0 = it.h - vt0; }
+        else if (i === 0) { var pd = o.padTop || 0; var nlz = it.t ? Math.round(it.t.height / (lhp * fs)) : 1; vt0 = circ ? Math.min(pd + 0.675 * fs - chH / 2, pd) : pd; vb0 = Math.max(circ ? pd + 0.675 * fs + chH / 2 : 0, pd + 0.72 * fs + (nlz - 1) * lhp * fs + 0.2 * fs); /* низ с хвостами букв */
           if (it.n) vb0 = Math.max(vb0, pd + it.t.height + NG + 0.72 * fs + (Math.round(it.n.height / (lhp * fs)) - 1) * lhp * fs + 0.2 * fs); }
-        else { vt0 = (it.h - circ.h) / 2; vb0 = it.h - vt0; }
+        else if (circ || s.chip) { vt0 = (it.h - (circ ? circ.h : 43 * k)) / 2; vb0 = it.h - vt0; }
+        else { vt0 = (it.h - 0.72 * fs) / 2; vb0 = vt0 + 0.72 * fs + 0.2 * fs; }
         it.vt = vt0; it.vb = vb0;
       }
       items.push(it);
@@ -1079,12 +1092,15 @@
     if (o.center && o.gap != null) { var tot0 = items.reduce(function (a, b) { return a + b.h; }, 0) + o.gap * (items.length - 1); y = o.center[0] + (o.center[1] - o.center[0] - tot0) / 2; }
     if (o.gaps) items.forEach(function (it, i) { ys.push(y); y += it.h + (o.gaps[i] || 0); });
     else if (o.gap != null) items.forEach(function (it) { ys.push(y); y += it.h + o.gap; });
-    else if (o.inkGaps && circ) {
+    else if (o.inkGaps) {
       /* равные видимые зазоры между шагами; низ последнего шага на y1 (если зазор не меньше minGap) */
       var nI = items.length, acc = 0, ii, Gv;
       for (ii = 0; ii < nI - 1; ii++) acc += items[ii].vb - items[ii + 1].vt;
+      if (o.dry) return { acc: acc, hlast: items[nI - 1].h, vt0: items[0].vt, n: nI };
       Gv = o.inkGap != null ? o.inkGap : (o.y1 - items[nI - 1].h - o.y0 - acc) / Math.max(1, nI - 1); if (o.minGap && Gv < o.minGap) Gv = o.minGap;
-      y = o.y0; items.forEach(function (it, i) { ys.push(y); if (i < nI - 1) y += it.vb - items[i + 1].vt + Gv; });
+      y = o.y0;
+      if (o.center && o.inkGap != null) { var span = acc + (nI - 1) * Gv + items[nI - 1].vb - items[0].vt; y = o.center[0] + (o.center[1] - o.center[0] - span) / 2 - items[0].vt; }
+      items.forEach(function (it, i) { ys.push(y); if (i < nI - 1) y += it.vb - items[i + 1].vt + Gv; });
     } else {
       var sum = items.reduce(function (a, b) { return a + b.h; }, 0), n2 = items.length;
       var g = ((o.y1 - o.y0) - sum) / Math.max(1, n2 - 1); if (o.minGap && g < o.minGap) g = o.minGap;
@@ -1094,9 +1110,9 @@
     var lockSt = LOCKINK;
     if (!lockSt && items.length) {
       var bx0 = circ ? Math.min(o.x0, o.tx) : o.tx, ov = {}; for (var qk in o) ov[qk] = o[qk]; o = ov;
-      o.txt = lockFix(ctx, o.txt, [bx0, ys[0], o.tx + o.tw, ys.bottom], fs, 700);
-      if (o.noteCol) o.noteCol = lockFix(ctx, o.noteCol, [o.tx, ys[0], o.tx + o.tw, ys.bottom], fs, 700);
-      if (circ && o.strokeCol) { var sc0 = o.strokeCol; o.strokeCol = lockFix(ctx, sc0, [o.x0, ys[0], o.x0 + circ.w, ys.bottom], fs, 700); if (o.numCol) o.numCol = o.strokeCol; }
+      o.txt = lockFix(ctx, o.txt, [bx0, ys[0], o.tx + o.tw, ys.bottom], BOLD, 700);
+      if (o.noteCol) o.noteCol = lockFix(ctx, o.noteCol, [o.tx, ys[0], o.tx + o.tw, ys.bottom], BOLD, 700);
+      if (circ && o.strokeCol) { var sc0 = o.strokeCol; o.strokeCol = lockFix(ctx, sc0, [o.x0, ys[0], o.x0 + circ.w, ys.bottom], BOLD, 700); if (o.numCol) o.numCol = o.strokeCol; }
       LOCKINK = true;
     }
     try {
@@ -1176,8 +1192,11 @@
     var s = base, d = dims(s);
     if (d.w > maxW) { s = s * maxW / d.w; d = dims(s); if (d.w > maxW * 1.003) { s *= maxW / d.w; d = dims(s); } }
     var b1 = y + 0.72 * s, b2 = b1 + 0.924 * s, pillTop = b2 + 0.283 * s;
+    var pt0 = pillTop;
+    if (opt.tail) pillTop = Math.max(pillTop, b2 + inkOf(ctx, l2, s, 800, d.ls).desc + 0.15 * s); /* хвост буквы во второй строке не касается плашки: от нижней точки не меньше 0,14 кегля */
     var padT = 0.141 * s, padB = 0.217 * s, padX = 0.109 * s, ph = padT + 0.72 * s + padB;
     var needH = 2.4 * d.small + 0.1 * s; if (ph < needH) { padT += (needH - ph) / 2; ph = needH; }
+    if (opt.dry) return { bottom: pillTop + ph, size: s, w: d.w, pillTop: pillTop, extra: pillTop - pt0 };
     function ax(w) { return align === 'center' ? x + (maxW - w) / 2 : x; }
     var xl = ax(d.w1), o1 = opt.ink ? inkLeft(ctx, l1a, s, 800) : 0, o2 = opt.ink ? inkLeft(ctx, l2, s, 800) : 0; xl -= o1;
     var hcol = putBlock(ctx, [{ s: l1a, x: xl, base: b1, size: s, weight: 800, ls: d.ls }, { s: l1b, x: xl + measure(ctx, l1a, s, 800, d.ls) + d.gl, base: b1, size: s, weight: 800, ls: d.ls }, { s: l2, x: ax(d.w2) - o2, base: b2, size: s, weight: 800, ls: d.ls }], col, opt.ref);
@@ -1205,7 +1224,7 @@
     var ctx = C.ctx, R = C.R, dark = C.theme === 'dark', S = R.bg, I = R.accS;
     if (R.offer === 'combo') return comboUniV(C);
     var nb = dark && blackBrand(S);
-    var top = nb ? S : dark ? I : S, head = nb ? readable(I, S, 4.5) : dark ? readable(S, top, 3) : readable(I, top, 3), sub = txOn(top, 48);
+    var top = nb ? S : dark ? I : S, head = nb ? readable(I, S, 4.5) : dark ? readable(S, top, 3) : readable(I, top, 3), sub = bodyInk(top, head, 48);
     var bot = nb ? S : dark ? INK : '#ffffff', txt = dark ? '#ffffff' : INK;
     ctx.fillStyle = bot; ctx.fillRect(0, 0, 1526, 2160);
     ctx.fillStyle = top; ctx.fillRect(0, 0, 1526, 1182);
@@ -1233,7 +1252,7 @@
     var R = C.R, dark = p.dark, steps = stepsList(R);
     var FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, '#ffffff'), both = R.both;
     drawSteps(C, steps, {
-      x0: 91.6, tx: both ? 166.7 : 168.5, tw: both ? 532.9 : 531.1, fs: 32.5, y0: 1273.6, gap: both ? 26 : 44, center: [1273.6, both ? 2012 : 1956.6], topGap: 23, padTop: 28, noteGap: 14,
+      x0: 91.6, tx: both ? 166.7 : 168.5, tw: both ? 532.9 : 531.1, fs: 32.5, y0: 1273.6, inkGaps: true, y1: 2012, center: both ? null : [1273.6, 1956.6], inkGap: both ? null : 52, minGap: 36, topGap: 23, padTop: 28, noteGap: 14,
       rowH: 70.7, circle: { w: 53.1, h: 70.7, lw: 3.4 }, strokeCol: both ? (dark ? '#ffffff' : INK) : noteC(p.txt, p.bot), lastFill: lastFill, lastNum: dark ? FF.ink : onFill(lastFill),
       txt: p.txt, noteCol: noteC(p.txt, p.bot), chipFill: dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, chipInk: dark ? (FF.mid ? '#ffffff' : INK) : '#ffffff', lastChipFill: lastFill, lastChipInk: dark ? FF.ink : onFill(lastFill),
       qrSize: 210, qrGap: 22, qrBare: !dark, qrVis: 190, qr2Link: R.both ? (R.mainQr === 'wallet' ? R.link2 : R.link1) : ''
@@ -1248,29 +1267,40 @@
     var head = nb ? readable(I, panel, 4.5) : dark ? readable(S, panel, 3) : readable(I, panel, 3), pillFill = dark ? S : I, pillInk = readable(dark ? I : S, pillFill);
     ctx.fillStyle = page; ctx.fillRect(0, 0, 1526, 2160);
     drawFooter(C, 0, 0, 1526, 112, page, 30);
-    var panelH = both ? 1393 : 1447;
-    fillRR(ctx, 23, 112, 1480, panelH, [20, 20, 100, 100], panel);
-    var r = combo(C, 132, 207.6, 184, 1180, 'left', head, pillFill, pillInk, { sheet: panel, ink: true });
-    var py = r.bottom + 84, panelBot = 112 + panelH;
-    if (both) py = Math.max(py, 847); /* при длинной сумме заголовок ниже, а телефон и шаги остаются на месте */
-    drawPhone(C, 132 - 3.6 * 600 / 510, py, 600, R.screen);
-    var qs = 420, qy = py, qx = 793;
-    drawQr(C, R.both ? (R.mainQr === 'wallet' ? R.link1 : R.link2) : R.link1, qx, qy, qs, { under: panel });
-    /* приписка читается: цвет бренда с контрастом к панели не ниже 7 (иначе чистый белый или чёрный), начертание 700, «Бесплатная» 800; не больше 4 строк, снизу до края панели не меньше 48 */
+    /* уровни отступов: внутри группы < между группами < до края панели. Панель считается от низа текста, шаги кончаются на уровне низа телефона */
+    var tailO = { sheet: panel, ink: true, tail: true };
+    var r0 = combo(C, 132, 200, 184, 1180, 'left', head, pillFill, pillInk, Object.assign({ dry: true }, tailO));
+    var py = r0.bottom + Math.max(72, 84 - r0.extra); /* добавка под хвост буквы берётся из зазора плашка → телефон */
+    if (both) py = Math.max(py, 844); /* при длинной сумме заголовок ниже, а телефон и шаги остаются на месте; низ телефона не ниже 2071 */
+    var phoneBot = py + 1226.4;
+    var qs = both ? 372 : 420, qy = py, qx = 793;
+    /* приписка читается: цвет бренда с контрастом к панели не ниже 7 (иначе чистый белый или чёрный), начертание 700, «Бесплатная» 800; не больше 4 строк; переносы балансируем: в последней строке не меньше двух слов */
     var tcol = txOn(panel, 50), tx0 = [{ s: 'Бесплатная ', w: 800 }, { s: 'электронная дисконтная карта в твоём телефоне в один клик', w: 700 }];
-    var fsz = both ? 50 : 56, fw = 650, fy = qy + qs + 40, fok = false; /* ширина до правого поля панели: 793 + 650 = 1443 при краю 1503; переносы балансируем: в последней строке не меньше двух слов */
+    var fsz = both ? 50 : 56, fw = 650, fy = qy + qs + 38, fok = false;
     for (; fsz >= 50 && !fok; fsz--) {
       for (var tw = 650; tw >= 480 && !fok; tw -= 10) {
         var fm = textBlock(ctx, tx0, 0, 0, { size: fsz, w: tw, lh: 1.25, ls: -0.02, measureOnly: true }), lw = fm.lines[fm.lines.length - 1].toks.map(function (t) { return t.s; }).join(' ').split(/[\s\u00A0]+/).length;
-        if (fm.lines.length <= 4 && fy + fm.height <= panelBot - 48 && lw >= 2) { fok = true; fw = tw; fsz++; }
+        if (fm.lines.length <= 4 && lw >= 2) { fok = true; fw = tw; fsz++; }
       }
     }
     fsz = Math.max(50, fsz + (fok ? 0 : 1));
-    var fb = textBlock(ctx, tx0, qx - inkLeft(ctx, 'Бесплатная', fsz, 800), fy, { size: fsz, w: fw, color: tcol, lh: 1.25, ls: -0.02, trim: true });
-    part('free', 'Приписка про бесплатную карту', qx, qy + qs + 40, fb.width, fb.height);
+    var fm2 = textBlock(ctx, tx0, 0, 0, { size: fsz, w: fw, lh: 1.25, ls: -0.02, trim: true, measureOnly: true });
+    var lastTxt = fm2.lines[fm2.lines.length - 1].toks.map(function (t) { return t.s; }).join(' ');
+    var P = fy + fm2.height + inkOf(ctx, lastTxt, fsz, 700, -0.02 * fsz).desc; /* самая нижняя точка текста с хвостами букв */
     var steps = stepsList(R), txt = dark ? '#ffffff' : INK, FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, page), nc = noteC(txt, page, 0.3), lci = dark ? FF.ink : onFill(lastFill), cF = dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, cI = dark ? (FF.mid ? '#ffffff' : INK) : '#fff';
-    if (both) drawSteps(C, steps, { x0: 0, tx: 793, tw: 608, fs: 32.5, y0: panelBot + 60, y1: py + 1226.5, minGap: 44, padTop: 0, noteGap: 0, noNote: true, rowH: 43, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci, qrSize: 210, qrGap: 22, qrBare: !dark, qrVis: 190, qr2Link: R.mainQr === 'wallet' ? R.link2 : R.link1 });
-    else drawSteps(C, steps, { x0: 0, tx: 793, tw: 570, fs: 32.5, y0: panelBot + 64, gap: 44, padTop: 0, noteGap: 14, rowH: 70.7, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci });
+    var so = both ? { x0: 0, tx: 793, tw: 608, fs: 32.5, y1: phoneBot, inkGaps: true, minGap: 46, padTop: 0, noteGap: 0, noNote: true, rowH: 43, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci, qrSize: 176, qrGap: 22, qrBare: !dark, qrVis: 176, qrMin: 130, qrGapMin: 24, qr2Link: R.mainQr === 'wallet' ? R.link2 : R.link1 }
+      : { x0: 0, tx: 793, tw: 570, fs: 32.5, y1: phoneBot, inkGaps: true, minGap: 46, padTop: 0, noteGap: 14, rowH: 70.7, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci };
+    var dr = drawSteps(C, steps, Object.assign({}, so, { y0: 0, dry: true }));
+    /* низ текста → низ панели и низ панели → первый шаг равны (76–84), между шагами 47 */
+    var e = Math.max(76, Math.min(84, (phoneBot - dr.hlast - dr.acc + dr.vt0 - (dr.n - 1) * 47 - P) / 2));
+    var panelBot = P + e, panelH = panelBot - 112;
+    fillRR(ctx, 23, 112, 1480, panelH, [20, 20, 100, 100], panel);
+    combo(C, 132, 200, 184, 1180, 'left', head, pillFill, pillInk, tailO);
+    drawPhone(C, 132 - 3.6 * 600 / 510, py, 600, R.screen);
+    drawQr(C, R.both ? (R.mainQr === 'wallet' ? R.link1 : R.link2) : R.link1, qx, qy, qs, { under: panel });
+    var fb = textBlock(ctx, tx0, qx - inkLeft(ctx, 'Бесплатная', fsz, 800), fy, { size: fsz, w: fw, color: tcol, lh: 1.25, ls: -0.02, trim: true });
+    part('free', 'Приписка про бесплатную карту', qx, fy, fb.width, fb.height);
+    drawSteps(C, steps, Object.assign({}, so, { y0: panelBot + e - dr.vt0 }));
   }
 
   /* универсальный горизонтальный 1920x1080 */
@@ -1344,7 +1374,7 @@
     drawPhone(C, 501.7, Math.max(846, hb + 64), 520, R.screen);
     ctx.fillStyle = lgrad(ctx, 0, 1470, 0, 1590, [[0, rgba(pageBot, 0)], [1, pageBot]]); ctx.fillRect(0, 1470, 1526, 120); ctx.fillStyle = lgrad(ctx, 0, 1590, 0, 2160, [[0, pageBot], [1, dark ? deepen(S, 0.3) : page]]); ctx.fillRect(0, 1590, 1526, 570);
     var steps = stepsList(R).filter(function (s) { return !s.qr2; });
-    var FFr = dark ? finalFill(R, deepen(S, 0.3)) : null, sink = txOn(pageBot, 32.5), chipFill = dark && FFr.mid && !nb ? 'rgba(255,255,255,.22)' : sink, chipInk = dark && FFr.mid && !nb ? '#ffffff' : readable(page, sink);
+    var FFr = dark ? finalFill(R, deepen(S, 0.3)) : null, sink = bodyInk(pageBot, ink), chipFill = dark && FFr.mid && !nb ? 'rgba(255,255,255,.22)' : sink, chipInk = dark && FFr.mid && !nb ? '#ffffff' : readable(page, sink);
     drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 799.4, fs: 32.5, y0: 1634, gap: 47.8, padTop: 0, noteGap: 14, rowH: 23, circle: null, txt: sink, noteCol: noteC(sink, pageBot, 0.3), chipFill: chipFill, chipInk: chipInk, lastChipFill: nb ? ink : dark ? FFr.fill : lastStepColor(R, pageBot), lastChipInk: nb ? readable(S, ink) : dark ? FFr.ink : onFill(lastStepColor(R, pageBot)) });
     drawQr(C, R.link1, 1084.4, 1618, 350, { under: nb ? S : dark ? pageAt(S, 0.3, 1793) : page });
     drawFooter(C, 0, 2048, 1526, 112, nb ? S : dark ? '#efeff2' : INK, 30);
@@ -1386,7 +1416,7 @@
       hbot = b1 + 181.2 / 167.5 * size; putBlock(ctx, [{ s: lines[0], x: 91.6 - inkLeft(ctx, lines[0], size, 800), base: b1, size: size, weight: 800, ls: ls }, { s: lines[1], x: 91.6 - inkLeft(ctx, lines[1], size, 800), base: b1 + 181.2 / 167.5 * size, size: size, weight: 800, ls: ls }], ink, [[91, 270, 620, 400]]);
     }
     var steps = stepsList(R).filter(function (s) { return !s.qr2; });
-    var FFh = dark ? finalFill(R, deepen(page, 0.12)) : null, hink = txOn(dark ? deepen(page, 0.12) : page, 32.5);
+    var FFh = dark ? finalFill(R, deepen(page, 0.12)) : null, hink = bodyInk(dark ? deepen(page, 0.12) : page, ink);
     var hys = drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 524, fs: 32.5, y0: hbot + 84, gap: 40, padTop: 0, rowH: 23, noNote: true, circle: null, txt: hink, chipFill: dark && FFh.mid && !nb ? 'rgba(255,255,255,.22)' : hink, chipInk: dark && FFh.mid && !nb ? '#ffffff' : readable(page, hink), lastChipFill: nb ? ink : dark ? FFh.fill : lastStepColor(R, page), lastChipInk: nb ? readable(S, ink) : dark ? FFh.ink : onFill(lastStepColor(R, page)) });
     var qs = Math.max(380, Math.min(440, py - 56 - hys.bottom - 160)), qy = hys.bottom + (py - 56 - hys.bottom - qs) / 2;
     drawQr(C, R.link1, 91.6, qy, qs, { under: pageAt(page, dark && !nb ? 0.3 : 0, qy + qs / 2) });
@@ -1518,7 +1548,7 @@
     envelope(C, S, I);
     ctx.restore();
     /* шаги */
-    var steps = stepsList(R), bgS = dark ? backCol : S, col = txOn(dark ? backCol : S, 32), fs2 = 32;
+    var steps = stepsList(R), bgS = dark ? backCol : S, col = bodyInk(dark ? backCol : S, dark ? null : readable(I, S, 3)), fs2 = 32;
     var data = [steps[0], steps[1], steps[2]], k = fs2 / 20, nc = noteC(col, bgS, 0.3), TB = TY + TH, CD = 52, gT = 18;
     var cw = data.map(function (s, i) {
       var t = textBlock(ctx, s.title, 0, 0, { size: fs2, w: i === 0 ? 520 : 400, measureOnly: true, lh: 1.35 }), w = t.width, h = CD + gT + t.height;
@@ -1528,7 +1558,7 @@
     });
     var hmax = Math.max(cw[0].h, cw[1].h, cw[2].h), yT = TB + Math.max(72, (2048 - TB - hmax) / 2);
     var G = Math.max(56, Math.min(120, (1297 - cw[0].w - cw[1].w - cw[2].w) / 2)), xs = [112, 112 + cw[0].w + G, 112 + cw[0].w + cw[1].w + 2 * G]; var FFs = dark ? finalFill(R, backCol) : null;
-    var lockSv = LOCKINK; if (!lockSv) { col = lockFix(ctx, col, [112, yT, 1409, yT + hmax], fs2, 700); nc = lockFix(ctx, nc, [112, yT, 112 + 520, yT + hmax], fs2, 700); LOCKINK = true; }
+    var lockSv = LOCKINK; if (!lockSv) { col = lockFix(ctx, col, [112, yT, 1409, yT + hmax], BOLD, 700); nc = lockFix(ctx, nc, [112, yT, 112 + 520, yT + hmax], BOLD, 700); LOCKINK = true; }
     try {
       data.forEach(function (s, i) {
         var x = xs[i];
@@ -1805,6 +1835,7 @@
     ctx.restore();
     /* цвет заголовков, выбранный человеком, рисуется как есть */
     if (R.accMan && contrast(R.acc, sheet) >= 1.15 && theme !== 'light') acc = R.acc; /* цвет заголовков, выбранный человеком, только у заголовка */
+    if (theme === 'color') { ink = bodyInk(sheet, acc); mut = noteC(ink, sheet); } /* подписи того же цвета, что белый или чёрный заголовок */
     var sub = R.subEmpty ? '' : R.sub, low = lowFirst(sub), two = lines.length === 2;
     var mxw = 0.52 * W, tr = -0.03, gs, short = false;
     /* заголовок двумя строками одного кегля; условие не влезло в строку — уходит мелкой строкой под заголовок */
@@ -1834,7 +1865,7 @@
       var capT = one ? HINT : it[1], km = inkOf(ctx, capT, cs, 500, 0);
       put(ctx, capT, x + pl / 2 - (km.l + km.r) / 2, yb + pl + cg + hc, cs, 500, ink, 0);
     });
-    ctx.save(); drawFooter(C, 0, 2048, W, 112, sheet, 30, false, true); ctx.restore();
+    ctx.save(); drawFooter(C, 0, 2048, W, 112, sheet, 30, false, true, theme === 'color' ? ink : null); ctx.restore();
   };
 
   /* премиум: логотип, подарок и строка, QR и подсказка по центру */
