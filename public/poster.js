@@ -77,11 +77,6 @@
     RD_CACHE[key] = res;
     return res;
   }
-  /* крупный пояснительный текст на цветной панели: оттенок бренда с контрастом >= 7, иначе чистый белый или чёрный, какой контрастнее */
-  function strongInk(want, bg) {
-    var c = readable(want, bg, 7); if (contrast(c, bg) >= 7) return c;
-    return contrast('#ffffff', bg) >= contrast('#000000', bg) ? '#ffffff' : '#000000';
-  }
   /* финальный шаг в светлой теме: фирменный цвет (фон панели), если он не сливается с листом; иначе акцент; иначе INK */
   /* цвет финального шага на тёмном: самый насыщенный фирменный цвет (bg, accent, text; хрома >= 0.05), доведённый до контраста >= 3 к фону под шагами.
      Если фон сам этого цвета, берётся следующий; если нет ни одного, плашка белая с фирменным текстом, промежуточные полупрозрачные белые.
@@ -93,7 +88,7 @@
       var o = toOk(cs[i]), d = Math.sqrt(Math.pow(o.L - ou.L, 2) + Math.pow(o.C * Math.cos(o.H) - ou.C * Math.cos(ou.H), 2) + Math.pow(o.C * Math.sin(o.H) - ou.C * Math.sin(ou.H), 2));
       if (d < 0.12) { sameAsUnder = true; continue; }
       var f = readable(cs[i], under, 3);
-      return { fill: f, ink: readable('#ffffff', f) === '#ffffff' || contrast('#ffffff', f) >= 4.5 ? '#ffffff' : readable(R.bg, f, 4.5), mid: false };
+      return { fill: f, ink: contrast('#ffffff', f) >= 3 ? '#ffffff' : readable(R.bg, f, 4.5), mid: false };
     }
     if (sameAsUnder) return { fill: '#ffffff', ink: readable(R.bg, '#ffffff', 4.5), mid: true };
     var base = readable(R.acc || R.bg, under, 3);
@@ -132,7 +127,10 @@
   }
   /* смещение видимого края первой буквы от точки вставки */
   function inkLeft(ctx, s, size, weight) { ctx.font = fnt(size, weight); ctx.textAlign = 'left'; return -ctx.measureText(s.charAt(0)).actualBoundingBoxLeft || 0; }
-  function pickInk(bg) { return contrast('#ffffff', bg) >= contrast(INK, bg) ? '#ffffff' : INK; }
+  /* только белый или чёрный: белый, если контраст >= 3 (жирный или крупный текст), иначе лучший из двух */
+  function pickInk(bg) { var w = contrast('#ffffff', bg); return w >= 3 || w >= contrast(INK, bg) ? '#ffffff' : INK; }
+  /* жирный текст на заливке (номер шага, плашка +₽, буква иконки): белый от 3, иначе затемнённый до читаемого */
+  function onFill(f) { return contrast('#ffffff', f) >= 3 ? '#ffffff' : readable('#ffffff', f); }
 
   var TXLOG = null, NOTEXT = false, RAW = false, NOLOG = false, PAIR3 = false;
   function bbox(ctx, x0, y0, x1, y1) {
@@ -675,7 +673,7 @@
     fillRR(ctx, x, y, s, s, r, R.bg);
     ctx.save(); rr(ctx, x, y, s, s, r); ctx.clip();
     if (R.icon) drawCoverImg(ctx, R.icon, x, y, s, s, { x: 0.5, y: 0.5, zoom: 1 });
-    else { RAW = true; textMid(ctx, R.name.charAt(0).toUpperCase(), x + s / 2, y + s / 2, s * 0.6, 800, readable('#ffffff', R.bg, 4.5), 0, 'center'); RAW = false; }
+    else { RAW = true; textMid(ctx, R.name.charAt(0).toUpperCase(), x + s / 2, y + s / 2, s * 0.6, 800, onFill(R.bg), 0, 'center'); RAW = false; }
     ctx.restore();
   }
   var qrCache = {};
@@ -1028,7 +1026,7 @@
       { title: 'Готово', chip: chip(2) }
     ];
   }
-  /* o: x0 tx tw fs y0 y1 gap(fixed) topGap rowH circle{w,h,lw,vis} padTop noteGap noteAlpha txt noteCol strokeCol lastFill lastNum chipFill chipInk qrSize qr2Link noNote chipBox */
+  /* o: x0 tx tw fs y0 y1 gap(fixed) topGap rowH circle{w,h,lw,vis} padTop noteGap noteAlpha txt noteCol strokeCol lastFill lastNum chipFill chipInk qrSize qr2Link noNote chipBox inkGaps(равные видимые зазоры между шагами, не меньше minGap) qrGapMin qrMin */
   function drawSteps(C, steps, o) {
     var ctx = C.ctx, fs = o.fs, lhp = 1.35, k = fs / 32.5, rowH = o.rowH || 43 * k;
     var NG = o.noteGap > 0 ? o.noteGap + 0.5 * fs : o.noteGap; /* между заголовком и припиской на 14 больше, чем между строками абзаца */
@@ -1036,13 +1034,26 @@
     steps.forEach(function (s, i) {
       var it = { s: s, i: i }, tw = o.tw;
       if (s.qr2) {
-        var tw2 = o.tx + o.tw - (o.tx + o.qrSize + o.qrGap); it.tw2 = tw2;
-        var parts = s.title.split('\n'), h1 = s.chip ? Math.max(0.72 * fs, 47.3 * k) : 0.72 * fs;
-        var note = textBlock(ctx, s.note, 0, 0, { size: fs, w: tw2, measureOnly: true, lh: lhp });
+        var parts = s.title.split('\n'), h1 = s.chip ? Math.max(0.72 * fs, 47.3 * k) : 0.72 * fs, tl = parts[parts.length - 1];
+        var qn = o.qrBare ? qrModules(o.qr2Link || 'https://example.com').length : 0;
+        /* видимая ширина кода: у голого кода без плашки это сам код, у плашки вся плашка */
+        var qvisW = function (qs) { return o.qrBare ? Math.min(o.qrVis || qs, qs) : qs; };
+        var qgapW = function (qs, G) { return o.qrBare ? Math.max(G, 4 * qvisW(qs) / qn) : G; };
         /* плашка +₽ стоит после последнего слова фразы; не помещается рядом: строкой ниже, но не внутри фразы */
-        var tl = parts[parts.length - 1]; it.chipBelow = !!s.chip && (measure(ctx, tl, fs, 700) + 8 * k + chipSize(ctx, s.chip, k) > tw2);
-        h1 = 0.72 * fs; it.blockH = h1 + (0.72 * fs + 6.8 * k * 3) + (it.chipBelow ? 51 * k : 0) + 26 * k + note.height;
-        it.h = Math.max(o.qrSize, it.blockH);
+        var tryW = function (qs, G) {
+          var off = qvisW(qs) + qgapW(qs, G), tw2 = o.tw - off;
+          return { qs: qs, G: G, tw2: tw2, cb: !!s.chip && (measure(ctx, tl, fs, 700) + 8 * k + chipSize(ctx, s.chip, k) > tw2), nl: textBlock(ctx, s.note, 0, 0, { size: fs, w: tw2, measureOnly: true, lh: lhp }).lines.length };
+        };
+        var tw0 = o.tw - (o.qrSize + o.qrGap), cb0 = !!s.chip && (measure(ctx, tl, fs, 700) + 8 * k + chipSize(ctx, s.chip, k) > tw0), nl0 = textBlock(ctx, s.note, 0, 0, { size: fs, w: tw0, measureOnly: true, lh: lhp }).lines.length;
+        var pick = null, GT = 29, GMIN = o.qrGapMin || 24, QMIN = Math.min(o.qrSize, o.qrMin || 130), c, cand = [], qs0, G0;
+        /* отступ от видимого края кода до текста 29; плашка рядом с фразой: сначала чуть меньший код, потом меньший отступ */
+        for (qs0 = o.qrSize; qs0 >= QMIN; qs0 -= 2) cand.push([qs0, GT]);
+        for (G0 = GT - 1; G0 >= GMIN; G0 -= 1) { cand.push([o.qrSize, G0]); cand.push([QMIN, G0]); }
+        for (var ci = 0; ci < cand.length && !pick; ci++) { c = tryW(cand[ci][0], cand[ci][1]); if (!c.cb && c.nl <= nl0) pick = c; }
+        if (!pick) { c = tryW(o.qrSize, GT); pick = c.nl <= nl0 && (!c.cb || cb0) ? c : { qs: o.qrSize, G: o.qrGap, tw2: tw0, cb: cb0, nl: nl0, old: true }; }
+        it.q = pick; it.tw2 = pick.tw2; it.chipBelow = pick.cb;
+        h1 = 0.72 * fs; it.blockH = h1 + (0.72 * fs + 6.8 * k * 3) + (it.chipBelow ? 51 * k : 0) + 26 * k + textBlock(ctx, s.note, 0, 0, { size: fs, w: it.tw2, measureOnly: true, lh: lhp }).height;
+        it.h = Math.max(pick.qs, it.blockH);
       } else if (i === 0 && s.note && !o.noNote) {
         var t = textBlock(ctx, s.title, 0, 0, { size: fs, w: tw, measureOnly: true, lh: lhp });
         var n = textBlock(ctx, s.note, 0, 0, { size: fs, w: tw, measureOnly: true, lh: lhp });
@@ -1053,13 +1064,28 @@
         var t2 = textBlock(ctx, s.title, 0, 0, { size: fs, w: tw, measureOnly: true, lh: lhp }); it.t = t2;
         it.h = Math.max(circ ? circ.h : 0, (o.padTop || 0) * 2 + t2.height);
       } else it.h = Math.max(rowH, s.chip ? 43 * k : 0);
+      /* видимые края шага относительно его коробки: кружок, код, текст */
+      if (circ) {
+        var vt0, vb0;
+        if (s.qr2) { var qh = Math.min(it.q.qs, it.h), tp = [(it.h - circ.h) / 2, (it.h - qh) / 2, (it.h - it.blockH) / 2]; vt0 = Math.min.apply(null, tp); vb0 = it.h - vt0; }
+        else if (i === 0) { var pd = o.padTop || 0; var nlz = it.t ? Math.round(it.t.height / (lhp * fs)) : 1; vt0 = Math.min(pd + 0.675 * fs - circ.h / 2, pd); vb0 = Math.max(pd + 0.675 * fs + circ.h / 2, pd + 0.72 * fs + (nlz - 1) * lhp * fs + 0.2 * fs); /* низ с хвостами букв */
+          if (it.n) vb0 = Math.max(vb0, pd + it.t.height + NG + 0.72 * fs + (Math.round(it.n.height / (lhp * fs)) - 1) * lhp * fs + 0.2 * fs); }
+        else { vt0 = (it.h - circ.h) / 2; vb0 = it.h - vt0; }
+        it.vt = vt0; it.vb = vb0;
+      }
       items.push(it);
     });
     var ys = [], y = o.y0;
     if (o.center && o.gap != null) { var tot0 = items.reduce(function (a, b) { return a + b.h; }, 0) + o.gap * (items.length - 1); y = o.center[0] + (o.center[1] - o.center[0] - tot0) / 2; }
     if (o.gaps) items.forEach(function (it, i) { ys.push(y); y += it.h + (o.gaps[i] || 0); });
     else if (o.gap != null) items.forEach(function (it) { ys.push(y); y += it.h + o.gap; });
-    else {
+    else if (o.inkGaps && circ) {
+      /* равные видимые зазоры между шагами; низ последнего шага на y1 (если зазор не меньше minGap) */
+      var nI = items.length, acc = 0, ii, Gv;
+      for (ii = 0; ii < nI - 1; ii++) acc += items[ii].vb - items[ii + 1].vt;
+      Gv = o.inkGap != null ? o.inkGap : (o.y1 - items[nI - 1].h - o.y0 - acc) / Math.max(1, nI - 1); if (o.minGap && Gv < o.minGap) Gv = o.minGap;
+      y = o.y0; items.forEach(function (it, i) { ys.push(y); if (i < nI - 1) y += it.vb - items[i + 1].vt + Gv; });
+    } else {
       var sum = items.reduce(function (a, b) { return a + b.h; }, 0), n2 = items.length;
       var g = ((o.y1 - o.y0) - sum) / Math.max(1, n2 - 1); if (o.minGap && g < o.minGap) g = o.minGap;
       y = o.y0; items.forEach(function (it, i) { ys.push(y); y += it.h + g; });
@@ -1089,24 +1115,27 @@
         }
       }
       if (s.qr2) {
-        var qv = o.qrSize, bare = !!o.qrBare;
+        var pq = it.q, bare = !!o.qrBare, qv = pq.qs, bx, gapQ = pq.G;
         if (bare) {
           /* видимый код ~qrVis: не шире, чем даёт место до текста, и с тихой зоной в 4 модуля сверху и снизу; строка шага не растёт */
           var nq = qrModules(o.qr2Link || 'https://example.com').length, ink = function (j) { var q = items[j]; return q && !q.s.qr2 && j > 0 ? Math.max(0, (q.h - 0.72 * fs) / 2) : 0; };
           var gt = i > 0 ? y0 - (ys[i - 1] + items[i - 1].h) + ink(i - 1) : 1e9, gb = i < items.length - 1 ? ys[i + 1] - (y0 + it.h) + ink(i + 1) : 1e9;
-          qv = Math.min(o.qrVis || 190, it.h, (o.qrSize + o.qrGap) * nq / (nq + 4), gt * nq / 4, (it.h + gb) * nq / (nq + 4));
+          qv = Math.min(o.qrVis || 190, it.h, pq.old ? (o.qrSize + o.qrGap) * nq / (nq + 4) : pq.qs, gt * nq / 4, (it.h + gb) * nq / (nq + 4));
+          gapQ = Math.max(pq.G, 4 * qv / nq);
         }
         drawQr(C, o.qr2Link, o.tx, y0 + (it.h - qv) / 2, qv, { bare: bare, under: o.qrUnder });
-        var bx = o.tx + o.qrSize + o.qrGap, by = y0 + (it.h - it.blockH) / 2, parts = s.title.split('\n');
+        bx = pq.old ? o.tx + o.qrSize + o.qrGap : o.tx + qv + gapQ;
+        var by = y0 + (it.h - it.blockH) / 2, parts = s.title.split('\n');
         put(ctx, parts[0], bx, by + 0.72 * fs, fs, 700, o.txt);
         var l2y = by + 0.72 * fs + 6.8 * k * 3;
         put(ctx, parts[1], bx, l2y + 0.72 * fs, fs, 700, o.txt);
         var chipDy = 0;
         if (s.chip) {
-          if (it.chipBelow) { drawChip(C, bx, l2y + 0.72 * fs + 6 * k + 21.5 * k, s.chip, k, o.chipFill, o.chipInk); chipDy = 51 * k; }
+          /* плашка ниже: верх на 0,22 кегля + 10 под базовой линией (ниже хвоста «g»), до приписки не меньше 12 */
+          if (it.chipBelow) { drawChip(C, bx, l2y + 0.72 * fs + 0.22 * fs + 10 + 21.5 * k, s.chip, k, o.chipFill, o.chipInk); chipDy = 51 * k; }
           else drawChip(C, bx + measure(ctx, parts[1], fs, 700) + 8 * k, l2y + 0.36 * fs, s.chip, k, o.chipFill, o.chipInk);
         }
-        textBlock(ctx, s.note, bx, l2y + 0.72 * fs + chipDy + 26 * k, { size: fs, w: it.tw2, color: o.noteCol, lh: lhp });
+        textBlock(ctx, s.note, bx, l2y + 0.72 * fs + chipDy + 26 * k, { size: fs, w: o.tx + o.tw - bx, color: o.noteCol, lh: lhp });
         return;
       }
       if (i === 0) {
@@ -1205,8 +1234,8 @@
     var FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, '#ffffff'), both = R.both;
     drawSteps(C, steps, {
       x0: 91.6, tx: both ? 166.7 : 168.5, tw: both ? 532.9 : 531.1, fs: 32.5, y0: 1273.6, gap: both ? 26 : 44, center: [1273.6, both ? 2012 : 1956.6], topGap: 23, padTop: 28, noteGap: 14,
-      rowH: 70.7, circle: { w: 53.1, h: 70.7, lw: 3.4 }, strokeCol: both ? (dark ? '#ffffff' : INK) : noteC(p.txt, p.bot), lastFill: lastFill, lastNum: dark ? FF.ink : readable('#ffffff', lastFill),
-      txt: p.txt, noteCol: noteC(p.txt, p.bot), chipFill: dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, chipInk: dark ? (FF.mid ? '#ffffff' : INK) : '#ffffff', lastChipFill: lastFill, lastChipInk: dark ? FF.ink : readable('#ffffff', lastFill),
+      rowH: 70.7, circle: { w: 53.1, h: 70.7, lw: 3.4 }, strokeCol: both ? (dark ? '#ffffff' : INK) : noteC(p.txt, p.bot), lastFill: lastFill, lastNum: dark ? FF.ink : onFill(lastFill),
+      txt: p.txt, noteCol: noteC(p.txt, p.bot), chipFill: dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, chipInk: dark ? (FF.mid ? '#ffffff' : INK) : '#ffffff', lastChipFill: lastFill, lastChipInk: dark ? FF.ink : onFill(lastFill),
       qrSize: 210, qrGap: 22, qrBare: !dark, qrVis: 190, qr2Link: R.both ? (R.mainQr === 'wallet' ? R.link2 : R.link1) : ''
     });
   }
@@ -1239,7 +1268,7 @@
     fsz = Math.max(50, fsz + (fok ? 0 : 1));
     var fb = textBlock(ctx, tx0, qx - inkLeft(ctx, 'Бесплатная', fsz, 800), fy, { size: fsz, w: fw, color: tcol, lh: 1.25, ls: -0.02, trim: true });
     part('free', 'Приписка про бесплатную карту', qx, qy + qs + 40, fb.width, fb.height);
-    var steps = stepsList(R), txt = dark ? '#ffffff' : INK, FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, page), nc = noteC(txt, page, 0.3), lci = dark ? FF.ink : readable('#ffffff', lastFill), cF = dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, cI = dark ? (FF.mid ? '#ffffff' : INK) : '#fff';
+    var steps = stepsList(R), txt = dark ? '#ffffff' : INK, FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, page), nc = noteC(txt, page, 0.3), lci = dark ? FF.ink : onFill(lastFill), cF = dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, cI = dark ? (FF.mid ? '#ffffff' : INK) : '#fff';
     if (both) drawSteps(C, steps, { x0: 0, tx: 793, tw: 608, fs: 32.5, y0: panelBot + 60, y1: py + 1226.5, minGap: 44, padTop: 0, noteGap: 0, noNote: true, rowH: 43, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci, qrSize: 210, qrGap: 22, qrBare: !dark, qrVis: 190, qr2Link: R.mainQr === 'wallet' ? R.link2 : R.link1 });
     else drawSteps(C, steps, { x0: 0, tx: 793, tw: 570, fs: 32.5, y0: panelBot + 64, gap: 44, padTop: 0, noteGap: 14, rowH: 70.7, circle: null, txt: txt, noteCol: nc, chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci });
   }
@@ -1260,21 +1289,25 @@
       ls = -0.05 * hs; w1 = measure(ctx, 'Дарим', hs, 800, ls);
       putBlock(ctx, [{ s: 'Дарим', x: 90, base: 93 + 0.72 * hs, size: hs, weight: 800, ls: ls }, { s: R.rub + '₽', x: 90 + w1 + 40, base: 93 + 0.72 * hs, size: hs, weight: 800, ls: ls }], hcol);
     }
-    var subL = R.sub.charAt(0).toLowerCase() + R.sub.slice(1), psz = 93, pfill = nb ? tone2(S) : dark ? I : S, pink = nb ? '#ffffff' : readable(dark ? S : I, pfill);
+    var subL = R.sub.charAt(0).toLowerCase() + R.sub.slice(1), psz = 93, pfill = nb ? tone2(S) : dark ? I : S, pa = contrast('#ffffff', mix(bot, pfill, 0.9)) < 3 && contrast('#ffffff', pfill) >= 3 ? 1 : 0.9, pink = pickInk(mix(bot, pfill, pa)); /* только белый или чёрный: плашка 0,9 поверх фона */
     var pyy = 93 + 0.72 * hs + 62, sw = measure(ctx, subL, 93, 800, -0.05 * 93);
     if (sw > 959) { psz = 93 * 959 / sw; sw = 959; }
     rect('sub', 90, pyy, sw + 70.6, 128.6);
-    ctx.save(); ctx.globalAlpha = 0.9; fillRR(ctx, 90, pyy, sw + 70.6, 128.6, 48.7, pfill); ctx.restore();
+    ctx.save(); ctx.globalAlpha = pa; fillRR(ctx, 90, pyy, sw + 70.6, 128.6, 48.7, pfill); ctx.restore();
     put(ctx, subL, 125.3, pyy + 55 + 0.39 * psz, psz, 800, pink, -0.05 * psz);
     var steps = stepsList(R), y0 = pyy + 128.6 + 60;
-    var FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, '#ffffff'), lci = dark ? FF.ink : readable('#ffffff', lastFill), cF = dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, cI = dark ? (FF.mid ? '#ffffff' : INK) : '#fff';
-    if (both) drawSteps(C, steps, { x0: 90, tx: 150, tw: 431, fs: 28, y0: y0, y1: y0 + 560, topGap: 18.4, padTop: 22.4, noteGap: 14, rowH: 57.2, circle: { w: 42.4, h: 57.2, lw: 2.7 }, strokeCol: dark ? '#ffffff' : INK, lastFill: lastFill, lastNum: dark ? lci : readable('#ffffff', lastFill), txt: txt, noteCol: noteC(txt, bot, 0.3), chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci, qrSize: 160, qrGap: 17.6, qrBare: !dark, qrVis: 160, qr2Link: R.mainQr === 'wallet' ? R.link2 : R.link1 });
-    else drawSteps(C, steps, { x0: 90, tx: 165.9, tw: 424, fs: 32.5, y0: y0, gap: 40, padTop: 20, noteGap: 14, rowH: 53, circle: { w: 52.9, h: 63, lw: 2.6 }, strokeCol: dark ? rgba('#ffffff', .6) : rgba(INK, .6), numCol: dark ? rgba('#ffffff', .6) : rgba(INK, .6), lastFill: lastFill, lastNum: dark ? lci : readable('#ffffff', lastFill), txt: txt, noteCol: noteC(txt, nb ? S : dark ? INK : '#ffffff'), chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci });
+    var FF = dark ? finalFill(R, INK) : null, lastFill = dark ? FF.fill : lastStepColor(R, '#ffffff'), lci = dark ? FF.ink : onFill(lastFill), cF = dark ? (FF.mid ? 'rgba(255,255,255,.22)' : '#ffffff') : INK, cI = dark ? (FF.mid ? '#ffffff' : INK) : '#fff';
+    if (both) drawSteps(C, steps, { x0: 90, tx: 150, tw: 431, fs: 28, y0: y0, y1: y0 + 560, inkGaps: true, minGap: 47, qrGapMin: 24, qrMin: 130, noNote: true, topGap: 18.4, padTop: 22.4, noteGap: 14, rowH: 57.2, circle: { w: 42.4, h: 57.2, lw: 2.7 }, strokeCol: dark ? '#ffffff' : INK, lastFill: lastFill, lastNum: dark ? lci : onFill(lastFill), txt: txt, noteCol: noteC(txt, bot, 0.3), chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci, qrSize: 160, qrGap: 17.6, qrBare: !dark, qrVis: 160, qr2Link: R.mainQr === 'wallet' ? R.link2 : R.link1 });
+    else drawSteps(C, steps, { x0: 90, tx: 165.9, tw: 424, fs: 32.5, y0: y0, inkGaps: true, inkGap: 52, padTop: 20, noteGap: 14, rowH: 53, circle: { w: 52.9, h: 63, lw: 2.6 }, strokeCol: dark ? rgba('#ffffff', .6) : rgba(INK, .6), numCol: dark ? rgba('#ffffff', .6) : rgba(INK, .6), lastFill: lastFill, lastNum: dark ? lci : onFill(lastFill), txt: txt, noteCol: noteC(txt, nb ? S : dark ? INK : '#ffffff'), chipFill: cF, chipInk: cI, lastChipFill: lastFill, lastChipInk: lci });
     drawFooter(C, pw, 0, 69, 1080, nb ? S : dark ? '#232529' : '#efeff2', 28, true);
     ctx.fillStyle = nb ? tone2(S) : S; ctx.fillRect(rx, 0, 1920 - rx, 1080);
     var cx = rx + (1920 - rx - 550) / 2;
-    fillRR(ctx, cx, 128.5, 550, 823, [80, 80, 60, 60], '#ffffff');
-    drawQr(C, R.both ? (R.mainQr === 'wallet' ? R.link1 : R.link2) : R.link1, cx + 35, 163.5, 480, { border: S, bw: 2.9, under: '#ffffff' });
+    var qlink = R.both ? (R.mainQr === 'wallet' ? R.link1 : R.link2) : R.link1, panelC = nb ? tone2(S) : S;
+    /* радиус карточки = радиус рамки QR (7,5 модуля) + отступ 35 до неё, углы концентричны */
+    var cardR = 7.5 * 480 / (qrModules(qlink || 'https://example.com').length + 8) + 35, cardMerge = contrast('#ffffff', panelC) < 1.3;
+    fillRR(ctx, cx, 128.5, 550, 823, cardR, '#ffffff'); C.plates.push({ x: cx, y: 128.5, w: 550, h: 823, r: cardR, under: panelC });
+    if (cardMerge) { var cbw = qrEdgeW(550); rr(ctx, cx + cbw / 2, 128.5 + cbw / 2, 550 - cbw, 823 - cbw, cardR - cbw / 2); ctx.lineWidth = cbw; ctx.strokeStyle = qrEdgeCol(R, S, panelC); ctx.stroke(); }
+    drawQr(C, qlink, cx + 35, 163.5, 480, cardMerge ? { under: null } : { border: S, bw: 2.9, under: '#ffffff' });
     var disc = (R.kind === 'discount' && R.offer !== 'rub') || !R.spendOn;
     var t1 = disc ? 'Покажи карту перед оплатой' : 'Копи баллы и оплачивай ими до ' + R.spend + '% от чека';
     var t2 = disc ? ((R.kind === 'discount' && R.offer !== 'rub') ? 'Скидка применится сразу' : 'Карта всегда в телефоне') : 'Просканируй карту перед оплатой для начисления и списания бонусов';
@@ -1312,7 +1345,7 @@
     ctx.fillStyle = lgrad(ctx, 0, 1470, 0, 1590, [[0, rgba(pageBot, 0)], [1, pageBot]]); ctx.fillRect(0, 1470, 1526, 120); ctx.fillStyle = lgrad(ctx, 0, 1590, 0, 2160, [[0, pageBot], [1, dark ? deepen(S, 0.3) : page]]); ctx.fillRect(0, 1590, 1526, 570);
     var steps = stepsList(R).filter(function (s) { return !s.qr2; });
     var FFr = dark ? finalFill(R, deepen(S, 0.3)) : null, sink = txOn(pageBot, 32.5), chipFill = dark && FFr.mid && !nb ? 'rgba(255,255,255,.22)' : sink, chipInk = dark && FFr.mid && !nb ? '#ffffff' : readable(page, sink);
-    drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 799.4, fs: 32.5, y0: 1634, gap: 47.8, padTop: 0, noteGap: 14, rowH: 23, circle: null, txt: sink, noteCol: noteC(sink, pageBot, 0.3), chipFill: chipFill, chipInk: chipInk, lastChipFill: nb ? ink : dark ? FFr.fill : lastStepColor(R, pageBot), lastChipInk: nb ? readable(S, ink) : dark ? FFr.ink : readable('#ffffff', lastStepColor(R, pageBot)) });
+    drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 799.4, fs: 32.5, y0: 1634, gap: 47.8, padTop: 0, noteGap: 14, rowH: 23, circle: null, txt: sink, noteCol: noteC(sink, pageBot, 0.3), chipFill: chipFill, chipInk: chipInk, lastChipFill: nb ? ink : dark ? FFr.fill : lastStepColor(R, pageBot), lastChipInk: nb ? readable(S, ink) : dark ? FFr.ink : onFill(lastStepColor(R, pageBot)) });
     drawQr(C, R.link1, 1084.4, 1618, 350, { under: nb ? S : dark ? pageAt(S, 0.3, 1793) : page });
     drawFooter(C, 0, 2048, 1526, 112, nb ? S : dark ? '#efeff2' : INK, 30);
   };
@@ -1354,7 +1387,7 @@
     }
     var steps = stepsList(R).filter(function (s) { return !s.qr2; });
     var FFh = dark ? finalFill(R, deepen(page, 0.12)) : null, hink = txOn(dark ? deepen(page, 0.12) : page, 32.5);
-    var hys = drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 524, fs: 32.5, y0: hbot + 84, gap: 40, padTop: 0, rowH: 23, noNote: true, circle: null, txt: hink, chipFill: dark && FFh.mid && !nb ? 'rgba(255,255,255,.22)' : hink, chipInk: dark && FFh.mid && !nb ? '#ffffff' : readable(page, hink), lastChipFill: nb ? ink : dark ? FFh.fill : lastStepColor(R, page), lastChipInk: nb ? readable(S, ink) : dark ? FFh.ink : readable('#ffffff', lastStepColor(R, page)) });
+    var hys = drawSteps(C, steps, { x0: 0, tx: 91.6, tw: 524, fs: 32.5, y0: hbot + 84, gap: 40, padTop: 0, rowH: 23, noNote: true, circle: null, txt: hink, chipFill: dark && FFh.mid && !nb ? 'rgba(255,255,255,.22)' : hink, chipInk: dark && FFh.mid && !nb ? '#ffffff' : readable(page, hink), lastChipFill: nb ? ink : dark ? FFh.fill : lastStepColor(R, page), lastChipInk: nb ? readable(S, ink) : dark ? FFh.ink : onFill(lastStepColor(R, page)) });
     var qs = Math.max(380, Math.min(440, py - 56 - hys.bottom - 160)), qy = hys.bottom + (py - 56 - hys.bottom - qs) / 2;
     drawQr(C, R.link1, 91.6, qy, qs, { under: pageAt(page, dark && !nb ? 0.3 : 0, qy + qs / 2) });
     drawFooter(C, 0, 2048, 1526, 112, nb ? S : dark ? INK : '#efeff2', 30);
