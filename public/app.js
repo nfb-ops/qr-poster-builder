@@ -990,7 +990,7 @@
      у краёв упор мягкий (rubber), потом пружина возвращает. Чёткий слой дорисовывается после паузы. */
   var zL = new Spring(0, { response: 0.3, eps: 0.0002, epsV: 0.001 }), xS = new Spring(0, { response: 0.35, eps: 0.05, epsV: 0.2 }), yS = new Spring(0, { response: 0.35, eps: 0.05, epsV: 0.2 });
   var base = null, pu = 0, pv = 0, resetPend = false, zTimer = 0, relaxT = 0, dragging = false, inkRec = null, LMAX = Math.log(4);
-  var ZSTEPS = [1, 1.5, 2, 3, 4], zPct = $('#zPct'), sshadow = $('#sshadow'), hiL = [$('#hiA'), $('#hiB')], hiFront = 0, hiSnap = null, hiOk = false;
+  var ZSTEPS = [1, 1.5, 2, 3, 4], zPct = $('#zPct'), sshadow = $('#sshadow'), hiL = [$('#hiA'), $('#hiB')], hiFront = 0, hiSn = [null, null], hiOk = false, hiGen = 0, hiFade = 0;
   function zNow() { return Math.exp(zL.v); }
   function bnds(z) {
     var b = base, sw = b.cw * z, sh = b.ch * z, o = {};
@@ -1018,7 +1018,8 @@
     zPct.textContent = Math.round(z * 100) + '%';
     stage.classList.toggle('zoomed', z > 1.002);
     hlPaint();
-    if (hiSnap) hiL.forEach(function (c) { var s = z / hiSnap.z; c.style.transform = 'translate3d(' + (d.x - hiSnap.x * s) + 'px,' + (d.y - hiSnap.y * s) + 'px,0) scale(' + s + ')'; });
+    if (z <= 1.002) { if (hiSn[0] || hiSn[1] || hiOk) hiKill(); }
+    else hiL.forEach(function (c, i) { var sn = hiSn[i]; if (!sn) return; var s = z / sn.z; c.style.transform = 'translate3d(' + (d.x - sn.x * s) + 'px,' + (d.y - sn.y * s) + 'px,0) scale(' + s + ')'; });
     zkick();
   }
   /* метка места на постере: прямоугольники отдаёт рендер, слой живёт в сцене и в экспорт не попадает */
@@ -1097,18 +1098,23 @@
   }
   /* чёткий слой: только видимая часть области, рисуется в закадровый канвас и проявляется за 120 мс */
   var hiOff = null;
+  /* оба слоя гаснут сразу, снимки и отложенное гашение сбрасываются */
+  function hiKill() {
+    hiOk = false; hiGen++; clearTimeout(hiFade);
+    hiL.forEach(function (c, i) { c.classList.add('snap'); c.style.opacity = '0'; hiSn[i] = null; });
+  }
   function hiInvalidate() {
-    hiOk = false;
-    hiL.forEach(function (c) { c.classList.add('snap'); c.style.opacity = '0'; });
+    hiKill();
     if (zNow() > 1.002) zkick();
   }
   function hiRender() {
     if (!base || !inkRec) return;
     var z = zNow();
-    if (z <= 1.002) { hiOk = false; hiL.forEach(function (c) { c.classList.remove('snap'); c.style.opacity = '0'; }); hiSnap = null; return; }
+    if (z <= 1.002) { hiKill(); return; }
     var t0 = performance.now(), d = dispPos(), b = bnds(z);
     if (Math.abs(d.x - (xS.v - pu * z)) > 0.5 || Math.abs(d.y - (yS.v - pv * z)) > 0.5) { relaxSoon(); return; }
-    if (hiOk && hiSnap && Math.abs(hiSnap.x - d.x) < 0.5 && Math.abs(hiSnap.y - d.y) < 0.5 && Math.abs(hiSnap.z - z) < 1e-3) return;
+    var cur = hiSn[hiFront];
+    if (hiOk && cur && Math.abs(cur.x - d.x) < 0.5 && Math.abs(cur.y - d.y) < 0.5 && Math.abs(cur.z - z) < 1e-3) return;
     var dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(base.SW * dpr), H = Math.round(base.SH * dpr);
     if (!hiOff) hiOff = document.createElement('canvas');
     if (hiOff.width !== W || hiOff.height !== H) { hiOff.width = W; hiOff.height = H; } else hiOff.getContext('2d').clearRect(0, 0, W, H);
@@ -1118,10 +1124,16 @@
     if (back.width !== W || back.height !== H) { back.width = W; back.height = H; }
     back.style.width = base.SW + 'px'; back.style.height = base.SH + 'px';
     var bc = back.getContext('2d'); bc.clearRect(0, 0, W, H); bc.drawImage(hiOff, 0, 0);
-    hiSnap = { x: d.x, y: d.y, z: z }; hiOk = true;
+    hiSn[nb] = { x: d.x, y: d.y, z: z }; hiOk = true;
     back.classList.add('snap'); back.style.transform = ''; back.style.opacity = '0'; void back.offsetWidth; back.classList.remove('snap');
-    front.classList.remove('snap'); back.style.opacity = '1';
-    setTimeout(function () { if (hiL[hiFront] === front && hiOk) { front.classList.add('snap'); front.style.opacity = '0'; } }, 150);
+    back.style.zIndex = '2'; front.style.zIndex = '1'; front.classList.remove('snap'); back.style.opacity = '1';
+    /* старый слой гаснет, когда новый уже проявился; новый рендер раньше отменяет это гашение */
+    clearTimeout(hiFade); var gen = ++hiGen, fi = 1 - nb;
+    hiFade = setTimeout(function () {
+      if (gen !== hiGen) return;
+      front.style.opacity = '0';
+      hiFade = setTimeout(function () { if (gen === hiGen) { front.classList.add('snap'); hiSn[fi] = null; } }, 140);
+    }, 150);
     hiFront = nb; window.__hiMs = Math.round(performance.now() - t0); zview();
   }
   function zoomReset() { if (!zL) return; resetPend = true; anchorT = 0; if (base) { zL.set(0); pu = 0; pv = 0; xS.set(base.bx); yS.set(base.by); hiInvalidate(); } }
